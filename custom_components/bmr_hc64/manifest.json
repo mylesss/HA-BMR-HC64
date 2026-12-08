@@ -1,0 +1,11 @@
+{
+  "domain": "bmr_hc64",
+  "name": "BMR HC64",
+  "codeowners": ["@mylesss"],
+  "config_flow": true,
+  "documentation": "https://github.com/mylesss/HA-BMR-HC64",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/mylesss/HA-BMR-HC64/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
