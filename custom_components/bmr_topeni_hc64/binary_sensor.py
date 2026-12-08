@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
+from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
@@ -30,8 +27,6 @@ async def async_setup_entry(
             coordinator, entry, "modbus_mode", "Modbus Control Mode"
         ),
     ]
-    for circuit in range(1, coordinator.circuits_count + 1):
-        entities.append(BmrHc64WindowSensor(coordinator, entry, circuit))
     async_add_entities(entities)
 
 
@@ -66,38 +61,3 @@ class BmrHc64SystemBinarySensor(
     def is_on(self) -> bool | None:
         """Return true if the binary sensor is on."""
         return self.coordinator.data.get(self._key)
-
-
-class BmrHc64WindowSensor(
-    CoordinatorEntity[BmrHc64Coordinator], BinarySensorEntity
-):
-    """Window open binary sensor for a BMR HC64 circuit."""
-
-    _attr_has_entity_name = True
-    _attr_device_class = BinarySensorDeviceClass.WINDOW
-    _attr_name = "Window"
-
-    def __init__(
-        self, coordinator: BmrHc64Coordinator, entry: ConfigEntry, circuit: int
-    ) -> None:
-        """Initialize the window binary sensor."""
-        super().__init__(coordinator)
-        self._circuit = circuit
-        host = entry.data[CONF_HOST]
-        self._attr_unique_id = f"{host}_circuit_{circuit}_window"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{host}_circuit_{circuit}")},
-            name=f"BMR HC64 Circuit {circuit}",
-            manufacturer="BMR",
-            model="HC64",
-            via_device=(DOMAIN, host),
-        )
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return true if the window is open."""
-        return (
-            self.coordinator.data.get("circuits", {})
-            .get(self._circuit, {})
-            .get("window_open")
-        )
