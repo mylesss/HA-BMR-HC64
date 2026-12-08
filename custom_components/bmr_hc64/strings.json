@@ -3,17 +3,33 @@
     "step": {
       "user": {
         "title": "Connect to BMR HC64",
+        "description": "Enter the ModbusTCP connection details for your BMR HC64 controller.",
         "data": {
-          "host": "Host / IP Address"
+          "host": "Host / IP Address",
+          "port": "ModbusTCP Port",
+          "unit_id": "Modbus Unit ID (Slave)",
+          "circuits_count": "Number of Heating Circuits (1-32)",
+          "scan_interval": "Polling Interval (seconds)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect",
+      "cannot_connect": "Failed to connect to BMR HC64 via ModbusTCP",
       "unknown": "Unexpected error"
     },
     "abort": {
       "already_configured": "Device is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "BMR HC64 Options",
+        "data": {
+          "circuits_count": "Number of Heating Circuits (1-32)",
+          "scan_interval": "Polling Interval (seconds)"
+        }
+      }
     }
   }
 }

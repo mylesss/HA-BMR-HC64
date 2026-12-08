@@ -1,37 +1,160 @@
-"""DataUpdateCoordinator for BMR HC64."""
+"""DataUpdateCoordinator for BMR HC64 ModbusTCP."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import logging
 from typing import Any
 
+from pymodbus.client import AsyncModbusTcpClient
+from pymodbus.exceptions import ModbusException
+
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import (
+    CONF_CIRCUITS_COUNT,
+    CONF_SCAN_INTERVAL,
+    CONF_UNIT_ID,
+    DEFAULT_CIRCUITS_COUNT,
+    DEFAULT_PORT,
+    DEFAULT_SCAN_INTERVAL,
+    DEFAULT_UNIT_ID,
+    DOMAIN,
+    REG_CIRCUIT_INFO_SIZE,
+    REG_CIRCUIT_INFO_START,
+    REG_MODBUS_MODE,
+    REG_UNIT_STATUS,
+    REG_WRITE_TEMP_START,
+)
 
 _LOGGER = logging.getLogger(__name__)
+MAX_CIRCUITS_PER_READ = 16  # 16 * 6 = 96 registers (< 125 Modbus limit)
 
 
 class BmrHc64Coordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Class to manage fetching BMR HC64 data."""
+    """Class to manage fetching BMR HC64 data over ModbusTCP."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialize the coordinator."""
+        self.entry = entry
+        self.host: str = entry.data[CONF_HOST]
+        self.port: int = entry.data.get(CONF_PORT, DEFAULT_PORT)
+        self.unit_id: int = entry.data.get(CONF_UNIT_ID, DEFAULT_UNIT_ID)
+        self.circuits_count: int = entry.options.get(
+            CONF_CIRCUITS_COUNT,
+            entry.data.get(CONF_CIRCUITS_COUNT, DEFAULT_CIRCUITS_COUNT),
+        )
+        scan_interval: int = entry.options.get(
+            CONF_SCAN_INTERVAL,
+            entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        )
+
+        self._lock = asyncio.Lock()
+        self._client = AsyncModbusTcpClient(host=self.host, port=self.port)
+
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
+            update_interval=timedelta(seconds=scan_interval),
         )
-        self.entry = entry
+
+    async def _ensure_connected(self) -> None:
+        """Ensure the ModbusTCP client is connected."""
+        if not self._client.connected:
+            connected = await self._client.connect()
+            if not connected:
+                raise UpdateFailed(
+                    f"Cannot connect to BMR HC64 at {self.host}:{self.port}"
+                )
+
+    async def _read_registers(self, address: int, count: int) -> list[int]:
+        """Read holding registers from the BMR HC64."""
+        result = await self._client.read_holding_registers(
+            address=address, count=count, slave=self.unit_id
+        )
+        if result.isError():
+            raise UpdateFailed(
+                f"Modbus error reading address {address} (count {count}): {result}"
+            )
+        return list(result.registers)
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data from the BMR HC64 device."""
-        try:
-            # TODO: Implement actual device communication
-            return {"status": "ok"}
-        except Exception as err:
-            raise UpdateFailed(f"Error communicating with BMR HC64: {err}") from err
+        async with self._lock:
+            try:
+                await self._ensure_connected()
+
+                unit_regs = await self._read_registers(REG_UNIT_STATUS, 2)
+                modbus_mode_regs = await self._read_registers(REG_MODBUS_MODE, 1)
+
+                circuits: dict[int, dict[str, Any]] = {}
+                for chunk_start in range(1, self.circuits_count + 1, MAX_CIRCUITS_PER_READ):
+                    chunk_len = min(
+                        MAX_CIRCUITS_PER_READ, self.circuits_count - chunk_start + 1
+                    )
+                    start_addr = (
+                        REG_CIRCUIT_INFO_START
+                        + (chunk_start - 1) * REG_CIRCUIT_INFO_SIZE
+                    )
+                    regs = await self._read_registers(
+                        start_addr, chunk_len * REG_CIRCUIT_INFO_SIZE
+                    )
+
+                    for idx in range(chunk_len):
+                        circuit_num = chunk_start + idx
+                        base = idx * REG_CIRCUIT_INFO_SIZE
+                        r0, r1, r2, r3, r4, r5 = regs[base : base + 6]
+                        circuits[circuit_num] = {
+                            "humidity": (r0 >> 8) & 0xFF,
+                            "valid": bool(r0 & 0xFF),
+                            "current_temp": r1 / 10.0,
+                            "heating": bool(r2 & 0x0100),
+                            "window_open": bool(r2 & 0x00FF),
+                            "user_offset": r3 & 0xFF,
+                            "target_temp_rj": r4 / 10.0,
+                            "target_temp": r5 / 10.0,
+                        }
+
+                return {
+                    "unit_mode": unit_regs[0] & 0xFF,
+                    "hdo": bool(unit_regs[1] & 0xFF),
+                    "modbus_mode": bool(modbus_mode_regs[0] & 0xFF),
+                    "circuits": circuits,
+                }
+            except (ModbusException, OSError) as err:
+                self._client.close()
+                raise UpdateFailed(
+                    f"Error communicating with BMR HC64: {err}"
+                ) from err
+
+    async def async_set_temperature(self, circuit: int, temperature: float) -> None:
+        """Write target temperature (whole °C) to user Modbus register 3370+."""
+        address = REG_WRITE_TEMP_START + (circuit - 1)
+        value = int(round(temperature))
+
+        async with self._lock:
+            try:
+                await self._ensure_connected()
+                result = await self._client.write_registers(
+                    address=address, values=[value], slave=self.unit_id
+                )
+                if result.isError():
+                    raise UpdateFailed(
+                        f"Modbus error writing {value}°C to circuit {circuit}: {result}"
+                    )
+            except (ModbusException, OSError) as err:
+                self._client.close()
+                raise UpdateFailed(
+                    f"Error writing temperature to BMR HC64: {err}"
+                ) from err
+
+        await self.async_request_refresh()
+
+    async def async_shutdown(self) -> None:
+        """Close the ModbusTCP connection."""
+        self._client.close()

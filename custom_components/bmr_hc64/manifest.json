@@ -6,6 +6,6 @@
   "documentation": "https://github.com/mylesss/HA-BMR-HC64",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/mylesss/HA-BMR-HC64/issues",
-  "requirements": [],
-  "version": "0.1.0"
+  "requirements": ["pymodbus>=3.5.0"],
+  "version": "0.2.0"
 }
