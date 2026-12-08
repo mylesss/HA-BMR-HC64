@@ -1,5 +1,5 @@
 {
-  "domain": "bmr_hc64",
+  "domain": "bmr_topeni_hc64",
   "name": "BMR HC64",
   "codeowners": ["@mylesss"],
   "config_flow": true,

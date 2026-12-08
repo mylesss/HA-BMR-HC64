@@ -1,6 +1,6 @@
 """Constants for the BMR HC64 integration."""
 
-DOMAIN = "bmr_hc64"
+DOMAIN = "bmr_topeni_hc64"
 
 CONF_CIRCUITS_COUNT = "circuits_count"
 CONF_SCAN_INTERVAL = "scan_interval"
