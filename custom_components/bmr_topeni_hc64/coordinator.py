@@ -32,7 +32,7 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-MAX_CIRCUITS_PER_READ = 16  # 16 * 6 = 96 registers (< 125 Modbus limit)
+MAX_CIRCUITS_PER_READ = 8  # 8 * 6 = 48 registers (safe limit for BMR HC64)
 
 
 class BmrHc64Coordinator(DataUpdateCoordinator[dict[str, Any]]):
