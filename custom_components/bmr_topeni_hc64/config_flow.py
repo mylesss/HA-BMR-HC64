@@ -59,7 +59,7 @@ async def _test_connection(host: str, port: int, unit_id: int) -> None:
         if not await client.connect():
             raise ConnectionError("Failed to open TCP connection")
         result = await client.read_holding_registers(
-            address=REG_UNIT_STATUS, count=1, slave=unit_id
+            address=REG_UNIT_STATUS, count=1, device_id=unit_id
         )
         if result.isError():
             raise ConnectionError(f"Modbus error: {result}")

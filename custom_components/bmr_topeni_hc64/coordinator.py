@@ -75,7 +75,7 @@ class BmrHc64Coordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _read_registers(self, address: int, count: int) -> list[int]:
         """Read holding registers from the BMR HC64."""
         result = await self._client.read_holding_registers(
-            address=address, count=count, slave=self.unit_id
+            address=address, count=count, device_id=self.unit_id
         )
         if result.isError():
             raise UpdateFailed(
@@ -141,7 +141,7 @@ class BmrHc64Coordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 await self._ensure_connected()
                 result = await self._client.write_registers(
-                    address=address, values=[value], slave=self.unit_id
+                    address=address, values=[value], device_id=self.unit_id
                 )
                 if result.isError():
                     raise UpdateFailed(
