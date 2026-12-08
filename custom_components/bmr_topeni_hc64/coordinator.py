@@ -120,6 +120,13 @@ class BmrHc64Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                             "target_temp": r5 / 10.0,
                         }
 
+                for circuit_num in range(1, self.circuits_count + 1):
+                    cal_addr = 24 + (circuit_num - 1) * 25
+                    cal_regs = await self._read_registers(cal_addr, 1)
+                    raw_lo = cal_regs[0] & 0x00FF
+                    cal_val = (raw_lo - 256 if raw_lo > 127 else raw_lo) / 10.0
+                    circuits[circuit_num]["calibration"] = cal_val
+
                 return {
                     "unit_mode": unit_regs[0] & 0xFF,
                     "hdo": bool(unit_regs[1] & 0xFF),
@@ -151,6 +158,32 @@ class BmrHc64Coordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._client.close()
                 raise UpdateFailed(
                     f"Error writing temperature to BMR HC64: {err}"
+                ) from err
+
+        await self.async_request_refresh()
+
+    async def async_set_calibration(self, circuit: int, offset: float) -> None:
+        """Write sensor calibration offset (-12.8 to 12.7 °C) to register 24 + (N-1)*25."""
+        address = 24 + (circuit - 1) * 25
+        int8_val = max(-128, min(127, int(round(offset * 10))))
+        lo_byte = int8_val & 0xFF
+
+        async with self._lock:
+            try:
+                await self._ensure_connected()
+                current_regs = await self._read_registers(address, 1)
+                new_val = (current_regs[0] & 0xFF00) | lo_byte
+                result = await self._client.write_registers(
+                    address=address, values=[new_val], device_id=self.unit_id
+                )
+                if result.isError():
+                    raise UpdateFailed(
+                        f"Modbus error writing calibration {offset}°C to circuit {circuit}: {result}"
+                    )
+            except (ModbusException, OSError) as err:
+                self._client.close()
+                raise UpdateFailed(
+                    f"Error writing calibration to BMR HC64: {err}"
                 ) from err
 
         await self.async_request_refresh()

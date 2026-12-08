@@ -12,6 +12,7 @@ from .coordinator import BmrHc64Coordinator
 PLATFORMS: list[Platform] = [
     Platform.CLIMATE,
     Platform.BINARY_SENSOR,
+    Platform.NUMBER,
     Platform.SENSOR,
 ]
 
